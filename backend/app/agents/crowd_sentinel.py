@@ -52,13 +52,17 @@ class CrowdSentinelAgent(BaseAgent):
         """
         alerts: list[CrowdAlert] = []
         for z in zones:
-            self._history.setdefault(z.zone, []).append(z.density)
-            if len(self._history[z.zone]) > 20:
-                self._history[z.zone].pop(0)
-
+            # Check against prior readings first, then record this one. If the
+            # current reading were already in the baseline, a 5-sample z-score
+            # could never exceed (n - 1) / sqrt(n) ~= 1.79 and the 2.5 threshold
+            # would never fire.
             alert = self._check_zone(z)
             if alert:
                 alerts.append(alert)
+
+            self._history.setdefault(z.zone, []).append(z.density)
+            if len(self._history[z.zone]) > 20:
+                self._history[z.zone].pop(0)
 
         now_ts = datetime.now(timezone.utc).timestamp()
         for alert in alerts:
@@ -101,7 +105,7 @@ class CrowdSentinelAgent(BaseAgent):
         Returns:
             CrowdAlert | None: An alert if an anomaly is detected, else None.
         """
-        hist = self._history.get(z.zone, [])
+        hist = self._history.get(z.zone, [])  # prior readings, excluding z
         severity: CrowdAlertSeverity | None = None
         predicted_cross: float | None = None
 
