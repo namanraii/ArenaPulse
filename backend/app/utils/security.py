@@ -11,6 +11,10 @@ from app.config import settings
 
 _redis_client: redis.Redis | None = None
 
+_INJECTION_PATTERN = re.compile(
+    r"(?i)(ignore\s+previous\s+instructions|system\s+prompt|you\s+are\s+now|DAN\s+mode)"
+)
+
 
 async def get_redis() -> redis.Redis:
     """Get or initialize the global Redis connection pool.
@@ -44,11 +48,15 @@ def sanitize_input(text: str, max_length: int = 2000) -> str:
     text = text[:max_length]
     # Strip control characters except common whitespace
     text = "".join(ch for ch in text if ord(ch) >= 32 or ch in "\t\n\r")
-    # Remove known injection patterns
-    text = re.sub(
-        r"(?i)(ignore previous instructions|system prompt|you are now|DAN mode)", "", text
-    )
     text = re.sub(r"[<>]", "", text)  # Basic XSS prevention
+    # Remove known injection patterns. Strip angle brackets first and repeat until
+    # stable, so markers split by "<>" or nested inside each other
+    # (e.g. "syssystem prompttem prompt") cannot reassemble after removal.
+    while True:
+        cleaned = _INJECTION_PATTERN.sub("", text)
+        if cleaned == text:
+            break
+        text = cleaned
     return text.strip()
 
 
