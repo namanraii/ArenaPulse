@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+import uuid
 
 import redis.asyncio as redis
 
@@ -91,7 +92,10 @@ class RateLimiter:
             current = await redis_conn.zcard(key)
             if current >= self.capacity:
                 return False
-            await redis_conn.zadd(key, {str(current_time): current_time})
+            # Unique member per request: keying on the timestamp alone made requests
+            # in the same microsecond overwrite each other and escape the limit.
+            member = f"{current_time}:{uuid.uuid4().hex}"
+            await redis_conn.zadd(key, {member: current_time})
             await redis_conn.expire(key, int(self.capacity / self.refill_rate) + 1)
             return True
         except Exception:
